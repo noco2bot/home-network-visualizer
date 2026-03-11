@@ -1,18 +1,21 @@
 """
 ネットワーク可視化ダッシュボード
-FastAPI + SQLite → Chart.js
+FastAPI + SQLite → HTMX + Chart.js
 """
+import json
 import sqlite3
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from fastapi import FastAPI, Query
+from fastapi import FastAPI, Query, Request
 from fastapi.responses import HTMLResponse
+from fastapi.templating import Jinja2Templates
 
 DB_PATH = "network.db"
-TEMPLATE_PATH = Path(__file__).parent / "templates" / "index.html"
+TEMPLATES_DIR = Path(__file__).parent / "templates"
 
 app = FastAPI(title="Network Visualizer")
+templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
 
 COLORS = [
     "#4e79a7", "#f28e2b", "#e15759", "#76b7b2",
@@ -28,8 +31,8 @@ def get_conn() -> sqlite3.Connection:
 
 
 @app.get("/", response_class=HTMLResponse)
-def index():
-    return TEMPLATE_PATH.read_text()
+def index(request: Request):
+    return templates.TemplateResponse("index.html", {"request": request})
 
 
 @app.get("/api/chart-data")
@@ -49,10 +52,8 @@ def chart_data(hours: int = Query(6, ge=1, le=168)):
     ).fetchall()
     conn.close()
 
-    # タイムスタンプ一覧（順序保持）
     timestamps: list[str] = []
     seen_ts: set[str] = set()
-    # hop_num → {hostname, rtt{ts:val}, loss{ts:val}}
     hops: dict[int, dict] = {}
 
     for row in rows:
@@ -68,7 +69,6 @@ def chart_data(hours: int = Query(6, ge=1, le=168)):
         hops[hop]["rtt"][ts] = row["avg_rtt"]
         hops[hop]["loss"][ts] = row["loss_pct"]
 
-    # ラベルを見やすくフォーマット
     def fmt_ts(iso: str) -> str:
         try:
             dt = datetime.fromisoformat(iso)
@@ -84,7 +84,6 @@ def chart_data(hours: int = Query(6, ge=1, le=168)):
     for i, (hop_num, data) in enumerate(sorted(hops.items())):
         color = COLORS[i % len(COLORS)]
         host = data["hostname"]
-        # 長いホスト名を短縮
         short = host if host == "???" else (host[:25] + "…" if len(host) > 25 else host)
         label = f"Hop {hop_num}: {short}"
 
@@ -145,3 +144,33 @@ def stats():
     newest = conn.execute("SELECT MAX(timestamp) FROM measurements").fetchone()[0]
     conn.close()
     return {"total_measurements": total, "oldest": oldest, "newest": newest}
+
+
+@app.get("/partials/latest", response_class=HTMLResponse)
+def partials_latest(request: Request, hours: int = Query(6, ge=1, le=168)):
+    conn = get_conn()
+    m = conn.execute(
+        "SELECT id, timestamp FROM measurements ORDER BY id DESC LIMIT 1"
+    ).fetchone()
+
+    hops = []
+    timestamp = None
+    if m:
+        timestamp = m["timestamp"]
+        rows = conn.execute(
+            """
+            SELECT hop_num, hostname, loss_pct, avg_rtt, best_rtt, worst_rtt, stdev_rtt
+            FROM hops WHERE measurement_id = ?
+            ORDER BY hop_num
+            """,
+            (m["id"],),
+        ).fetchall()
+        hops = [dict(h) for h in rows]
+    conn.close()
+
+    response = templates.TemplateResponse(
+        "partials/latest_table.html",
+        {"request": request, "hops": hops, "timestamp": timestamp},
+    )
+    response.headers["HX-Trigger"] = json.dumps({"chartRefresh": {"hours": hours}})
+    return response
