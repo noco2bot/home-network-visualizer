@@ -1,98 +1,12 @@
-<!DOCTYPE html>
-<html lang="ja">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Home Network Visualizer</title>
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
-  <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    body {
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-      background: #0f1117;
-      color: #e0e0e0;
-      padding: 16px;
-    }
-    h1 {
-      font-size: 1.3rem;
-      font-weight: 600;
-      margin-bottom: 12px;
-      color: #fff;
-    }
-    .toolbar {
-      display: flex;
-      gap: 8px;
-      align-items: center;
-      margin-bottom: 16px;
-      flex-wrap: wrap;
-    }
-    .toolbar label { font-size: 0.85rem; color: #aaa; }
-    .toolbar select, .toolbar button {
-      background: #1e2130;
-      color: #e0e0e0;
-      border: 1px solid #333;
-      border-radius: 6px;
-      padding: 5px 10px;
-      font-size: 0.85rem;
-      cursor: pointer;
-    }
-    .toolbar button:hover { background: #2a2f45; }
-    #status {
-      font-size: 0.8rem;
-      color: #888;
-      margin-left: auto;
-    }
-    .charts {
-      display: grid;
-      gap: 16px;
-      grid-template-columns: 1fr;
-    }
-    .card {
-      background: #1e2130;
-      border-radius: 10px;
-      padding: 16px;
-    }
-    .card h2 {
-      font-size: 0.95rem;
-      margin-bottom: 12px;
-      color: #ccc;
-    }
-    .chart-wrap {
-      position: relative;
-      height: 260px;
-    }
-    /* Latest hops table */
-    .latest-wrap {
-      overflow-x: auto;
-    }
-    table {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 0.82rem;
-    }
-    th {
-      text-align: left;
-      color: #888;
-      padding: 4px 8px;
-      border-bottom: 1px solid #2a2f45;
-    }
-    td {
-      padding: 5px 8px;
-      border-bottom: 1px solid #1a1e2e;
-    }
-    tr:last-child td { border-bottom: none; }
-    .bad { color: #e15759; font-weight: 600; }
-    .warn { color: #f28e2b; }
-    @media (min-width: 900px) {
-      .charts { grid-template-columns: 1fr 1fr; }
-    }
-  </style>
-</head>
-<body>
+{% extends "base.html" %}
+{% block content %}
   <h1>Home Network Visualizer</h1>
   <div class="toolbar">
     <label>表示期間:
-      <select id="hoursSelect">
+      <select name="hours"
+              hx-get="/partials/latest"
+              hx-target="#latestBody"
+              hx-trigger="change">
         <option value="1">1時間</option>
         <option value="3">3時間</option>
         <option value="6" selected>6時間</option>
@@ -102,7 +16,9 @@
         <option value="168">7日</option>
       </select>
     </label>
-    <button id="refreshBtn">更新</button>
+    <button hx-get="/partials/latest"
+            hx-target="#latestBody"
+            hx-include="[name='hours']">更新</button>
     <span id="status">読み込み中...</span>
   </div>
 
@@ -115,10 +31,14 @@
       <h2>パケットロス率 (%) — ホップ別</h2>
       <div class="chart-wrap"><canvas id="lossChart"></canvas></div>
     </div>
-    <div class="card" style="grid-column: 1 / -1;">
+    <div class="card" style="grid-column: 1 / -1;"
+         hx-get="/partials/latest"
+         hx-target="#latestBody"
+         hx-include="[name='hours']"
+         hx-trigger="load, every 300s">
       <h2>最新測定結果</h2>
       <div class="latest-wrap">
-        <table id="latestTable">
+        <table>
           <thead>
             <tr>
               <th>Hop</th>
@@ -131,7 +51,7 @@
             </tr>
           </thead>
           <tbody id="latestBody">
-            <tr><td colspan="7" style="color:#666">データなし</td></tr>
+            <tr><td colspan="7" style="color:#666">読み込み中...</td></tr>
           </tbody>
         </table>
       </div>
@@ -180,59 +100,22 @@
       });
     }
 
-    async function loadChartData(hours) {
-      const res = await fetch(`/api/chart-data?hours=${hours}`);
-      const data = await res.json();
-      rttChart.data.labels = data.labels;
-      rttChart.data.datasets = data.rtt_datasets;
-      lossChart.data.labels = data.labels;
-      lossChart.data.datasets = data.loss_datasets;
-      rttChart.update();
-      lossChart.update();
-    }
-
-    async function loadLatest() {
-      const res = await fetch("/api/latest");
-      const data = await res.json();
-      const tbody = document.getElementById("latestBody");
-      if (!data.hops || data.hops.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="7" style="color:#666">データなし</td></tr>';
-        return;
-      }
-      tbody.innerHTML = data.hops.map(h => {
-        const lossCls = h.loss_pct >= 10 ? "bad" : h.loss_pct > 0 ? "warn" : "";
-        const rttCls  = h.avg_rtt >= 100 ? "bad"  : h.avg_rtt  > 50  ? "warn" : "";
-        return `<tr>
-          <td>${h.hop_num}</td>
-          <td>${h.hostname || "???"}</td>
-          <td class="${lossCls}">${h.loss_pct.toFixed(1)}%</td>
-          <td class="${rttCls}">${h.avg_rtt.toFixed(2)} ms</td>
-          <td>${h.best_rtt.toFixed(2)} ms</td>
-          <td>${h.worst_rtt.toFixed(2)} ms</td>
-          <td>${h.stdev_rtt.toFixed(2)} ms</td>
-        </tr>`;
-      }).join("");
-      const ts = data.timestamp ? new Date(data.timestamp).toLocaleString("ja-JP") : "—";
-      document.getElementById("status").textContent = `最終更新: ${ts}`;
-    }
-
-    async function refresh() {
-      const hours = document.getElementById("hoursSelect").value;
-      document.getElementById("status").textContent = "読み込み中...";
-      try {
-        await Promise.all([loadChartData(hours), loadLatest()]);
-      } catch (e) {
-        document.getElementById("status").textContent = "エラー: " + e.message;
-      }
-    }
-
-    document.getElementById("refreshBtn").addEventListener("click", refresh);
-    document.getElementById("hoursSelect").addEventListener("change", refresh);
-
     initCharts();
-    refresh();
-    // 5分ごとに自動更新
-    setInterval(refresh, 5 * 60 * 1000);
+
+    document.body.addEventListener("chartRefresh", function(evt) {
+      const hours = evt.detail.hours || 6;
+      fetch(`/api/chart-data?hours=${hours}`)
+        .then(r => r.json())
+        .then(data => {
+          rttChart.data.labels    = data.labels;
+          rttChart.data.datasets  = data.rtt_datasets;
+          lossChart.data.labels   = data.labels;
+          lossChart.data.datasets = data.loss_datasets;
+          rttChart.update();
+          lossChart.update();
+          const statusEl = document.getElementById("status");
+          if (statusEl) statusEl.textContent = "最終更新: " + new Date().toLocaleString("ja-JP");
+        });
+    });
   </script>
-</body>
-</html>
+{% endblock %}

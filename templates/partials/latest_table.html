@@ -1,0 +1,15 @@
+{% if hops %}
+  {% for h in hops %}
+  <tr>
+    <td>{{ h.hop_num }}</td>
+    <td>{{ h.hostname or "???" }}</td>
+    <td class="{% if h.loss_pct >= 10 %}bad{% elif h.loss_pct > 0 %}warn{% endif %}">{{ "%.1f"|format(h.loss_pct) }}%</td>
+    <td class="{% if h.avg_rtt >= 100 %}bad{% elif h.avg_rtt > 50 %}warn{% endif %}">{{ "%.2f"|format(h.avg_rtt) }} ms</td>
+    <td>{{ "%.2f"|format(h.best_rtt) }} ms</td>
+    <td>{{ "%.2f"|format(h.worst_rtt) }} ms</td>
+    <td>{{ "%.2f"|format(h.stdev_rtt) }} ms</td>
+  </tr>
+  {% endfor %}
+{% else %}
+  <tr><td colspan="7" style="color:#666">データなし</td></tr>
+{% endif %}

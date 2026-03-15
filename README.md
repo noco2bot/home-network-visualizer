@@ -17,7 +17,10 @@
 ├── app.py            # FastAPI ダッシュボード & API
 ├── seed_mock.py      # デモ用モックデータ投入スクリプト
 ├── templates/
-│   └── index.html    # Chart.js ダッシュボード UI
+│   ├── base.html             # 共通 head・CSS・CDN（HTMX / Chart.js）
+│   ├── index.html            # メインページ（base.html 継承・HTMX 属性）
+│   └── partials/
+│       └── latest_table.html # 最新測定結果テーブル行フラグメント
 └── Makefile          # ショートカットコマンド
 ```
 
@@ -79,8 +82,9 @@ make clean   # DB削除
 | エンドポイント | 説明 |
 |---|---|
 | `GET /api/chart-data?hours=6` | グラフ用時系列データ（RTT・ロス率） |
-| `GET /api/latest` | 最新測定結果（ホップ一覧） |
+| `GET /api/latest` | 最新測定結果（ホップ一覧・JSON） |
 | `GET /api/stats` | 記録件数・期間などの統計 |
+| `GET /partials/latest?hours=6` | 最新測定結果テーブル行（HTML フラグメント・HTMX 用） |
 
 ## 動作環境
 
